@@ -73,6 +73,9 @@ const outcome = (run: () => any) => {
 };
 
 /** Runs the legacy and the new version on copies of the same inputs and compares everything */
+const utcOffsetMinutes = -new Date(Date.UTC(2025, 0, 1)).getTimezoneOffset();
+const legacyMonthsAreRight = utcOffsetMinutes >= 0 && utcOffsetMinutes < 12 * 60;
+
 const expectSame = (
   inputs: any[],
   legacy: (...args: any[]) => any,
@@ -271,7 +274,11 @@ describe("Optimized PowerCurve gives the same results as 0.0.127", function (thi
 
   it("classifyByYearsAndMonths, rotateCurve and the rest keep working on the new class", () => {
     for (const days of [year, twoYears, consumptionMockup.days]) {
-      expectSame([days], (x) => legacyCurve(x).classifyByYearsAndMonths(), (x) => newCurve(x).classifyByYearsAndMonths());
+      // 0.0.127 read the month in local time and was only right between UTC and UTC+11;
+      // elsewhere classifyByMonthsTimezone.test.ts checks the fixed result instead
+      if (legacyMonthsAreRight) {
+        expectSame([days], (x) => legacyCurve(x).classifyByYearsAndMonths(), (x) => newCurve(x).classifyByYearsAndMonths());
+      }
       expectSame([days], (x) => legacyCurve(x).rotateCurve({ day: "15", month: "06" }), (x) => newCurve(x).rotateCurve({ day: "15", month: "06" }));
       expectSame([days], (x) => legacyCurve(x).getTotalAcumulate(), (x) => newCurve(x).getTotalAcumulate());
     }
