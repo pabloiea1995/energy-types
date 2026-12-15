@@ -45,8 +45,6 @@ export class PowerCurve {
         continue;
       }
 
-      let date = new Date(currentDay.date);
-
       for (let i = 1; i < 26; i++) {
         //flag para ignorar los valor 0
         if (this.ignore0) {
@@ -105,13 +103,9 @@ export class PowerCurve {
       }
 
       dailyAverage = dailyAccumulate / 24;
-      xDailyAverage.push(
-        `${date.getDate() < 10 ? "0" + date.getDate() : date.getDate()}/${
-          date.getMonth() + 1 < 10
-            ? "0" + (date.getMonth() + 1)
-            : date.getMonth() + 1
-        }`
-      );
+      //"DD/MM" from the date text, not from a local Date (one day off west of UTC)
+      const [, labelMonth, labelDay] = currentDay.date.split("-");
+      xDailyAverage.push(`${labelDay?.slice(0, 2)}/${labelMonth}`);
       yDailyAverage.push(dailyAverage);
     }
 
@@ -910,59 +904,30 @@ export class PowerCurve {
   classifyByYearsAndMonths(): Record<number, Record<number, PowerCurve>> {
     const result: Record<number, Record<number, PowerCurve>> = {};
 
-    const classifiedByYears = this.classifyByYears();
+    for (let currentYearCurveDays of this.classifyByYears()) {
+      if (!currentYearCurveDays.year || !currentYearCurveDays.days) continue;
 
-    for (let currentYearCurveDays of classifiedByYears) {
-      if (currentYearCurveDays.year && currentYearCurveDays.days) {
-        result[currentYearCurveDays.year] = {};
-        //iterate through every month from start date to end date of this year to get the curveDays in that month
-        const [startDate, endDate] = new PowerCurve(
-          //get the start date and end date of the current year curve, sorted by dates
-          new PowerCurve(
-            currentYearCurveDays.days,
-            false,
-            "",
-            true
-          ).sortByDate(),
+      //year and month are read from the "YYYY-MM-DD" text and not from a Date:
+      //new Date("2025-01-01") is midnight UTC, so in a browser west of UTC its
+      //local month is December of the previous year and only December was kept
+      const daysByMonth: Record<number, DayCurve[]> = {};
+      for (const day of [...currentYearCurveDays.days].sort(compareDayDates)) {
+        const month = parseInt(day.date.split("-")[1]);
+        if (!month) continue;
+        (daysByMonth[month] = daysByMonth[month] || []).push(day);
+      }
+      const months = Object.keys(daysByMonth).map(Number);
+      if (months.length === 0) continue;
+
+      result[currentYearCurveDays.year] = {};
+      //every month from the first to the last one of the year, empty ones included
+      for (let month = Math.min(...months); month <= Math.max(...months); month++) {
+        result[currentYearCurveDays.year][month] = new PowerCurve(
+          daysByMonth[month] || [],
           false,
           "",
           true
-        ).getTotalPeriod();
-        //get the month of start date and end date
-        const startDateMonth = startDate.getMonth();
-        const endDateMonth = endDate.getMonth();
-
-        //iterate from start date month and end date month, filtering by dates
-        for (let month = startDateMonth; month <= endDateMonth; month++) {
-          //get the first and last dates of the month
-          const firstDateOfMonth = new Date(
-            currentYearCurveDays.year,
-            month,
-            1,
-            12
-          );
-          const lastDateOfMonth = new Date(
-            currentYearCurveDays.year,
-            month + 1,
-            0,
-            12
-          );
-          //filter by those dates and asign it to the month index
-          result[currentYearCurveDays.year][month + 1] = new PowerCurve(
-            new PowerCurve(
-              currentYearCurveDays.days,
-              false,
-              "",
-              true
-            ).filterByDates(
-              new Date(firstDateOfMonth.toISOString().split("T")[0]),
-              new Date(lastDateOfMonth.toISOString().split("T")[0])
-            ),
-            false,
-            "",
-            true
-          );
-        }
+        );
       }
     }
 
@@ -1026,3 +991,7 @@ export type Year = number;
 export type Month = number;
 export type Hour = number;
 export type WeekDay = number;
+
+//"YYYY-MM-DD" dates sort chronologically as text
+const compareDayDates = (a: DayCurve, b: DayCurve) =>
+  a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
